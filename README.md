@@ -1,0 +1,6 @@
+# GNL in Europa – dataviz Radar QN
+
+- `sankey/` – importazioni UE di GNL per paese di origine e di destinazione, valore in milioni di euro, gennaio-settembre 2026.
+- `data/gnl_flussi_2026.csv` – dati (separatore `;`, virgola decimale).
+
+Fonte: Eurostat, Comext (CN 27111100), aggiornamento 13 novembre 2026. Elaborazione Radar – QN.

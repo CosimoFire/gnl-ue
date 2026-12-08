@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Da dove arriva il GNL che entra in Europa – Radar QN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-sankey@0.12.3/dist/d3-sankey.min.js"></script>
+<script src="../assets/radar.js"></script>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title">Gli Stati Uniti dominano, la Russia resta seconda</h1>
+    <p class="r-sub">Importazioni di gas naturale liquefatto (GNL) dei paesi UE da paesi extra-UE, valore in milioni di euro, gennaio-settembre 2026</p>
+  </header>
+
+  <div class="r-big" id="big" aria-hidden="true">
+    <span class="r-big__num" id="big-num">&nbsp;</span>
+    <span class="r-big__label" id="big-label"></span>
+  </div>
+
+  <figure class="r-chart" id="sk">
+    <p class="r-chart__head">Dal paese di origine al paese UE che importa</p>
+    <div class="r-key" id="key" style="margin:0 0 6px"></div>
+  </figure>
+
+  <p class="r-note" id="nota"></p>
+
+  <footer class="r-foot">
+    <span>Fonte: Eurostat, Comext (CN 27111100), dati aggiornati al 13 novembre 2026</span>
+    <span>Elaborazione Radar – QN</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  var RED = "var(--red)", BLUE = "var(--blue)", GREY = "var(--grey)";
+
+  R.loadCSV("../data/gnl_flussi_2026.csv").then(function (rows) {
+    var links = rows.map(function (r) {
+      return { s: r["fornitore"], t: r["acquirente"], v: R.num(r["milioni_euro"]), est: false };
+    });
+    var supTot = {}, buyTot = {}, tot = 0;
+    links.forEach(function (l) { supTot[l.s] = (supTot[l.s] || 0) + l.v; buyTot[l.t] = (buyTot[l.t] || 0) + l.v; tot += l.v; });
+    var ru = supTot["Russia"], us = supTot["Stati Uniti"];
+
+    var bigNum = d3.select("#big-num"), f0 = function (v) { return fmt(v, 0) + "%"; };
+    d3.select("#big-label").text("della spesa dei paesi UE per GNL extra-UE va alla Russia: " + fmt(ru, 0) + " milioni di euro su " + fmt(tot, 0) + ", contro il " + fmt(us / tot * 100, 0) + "% degli Stati Uniti");
+    if (R.reduced) bigNum.text(f0(ru / tot * 100));
+    else { bigNum.text(f0(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(bigNum, ru / tot * 100, f0, "play"); }); }
+
+    d3.select("#key").html('<span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--red)"></i>Russia</span><span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--blue)"></i>Altri fornitori</span>');
+    d3.select("#nota").html("Valore delle importazioni (CIF) dichiarato in dogana. Germania e Polonia non risultano tra gli importatori nei dati Comext per questo codice. Settembre è provvisorio e per alcuni paesi non è ancora disponibile.");
+
+    var host = document.getElementById("sk");
+    var svgEl = d3.select(host).append("svg").attr("role", "img")
+      .attr("aria-label", "Diagramma di flusso: la Russia vale " + fmt(ru, 0) + " milioni di euro di GNL importato dai paesi UE nei primi nove mesi del 2026, gli Stati Uniti " + fmt(us, 0) + ".");
+    svgEl.append("title").text("spesa dei paesi UE per GNL, per paese di origine e di destinazione, gennaio-settembre 2026");
+    var tip = R.tooltip(host);
+    R.dismissOutside(host, tip.hide);
+    var altri = { "Altri fornitori": 1, "Altri paesi UE": 1 };
+
+    R.responsive(host, function (W, phase) {
+      var narrow = W < 520, fs = narrow ? 11 : 12.5;
+      var mL = narrow ? 94 : 136, mR = narrow ? 92 : 120, H = narrow ? 460 : 520, nw = narrow ? 9 : 12;
+      svgEl.attr("width", W).attr("height", H).attr("viewBox", [0, 0, W, H].join(" "));
+      svgEl.selectAll("*:not(title)").remove();
+
+      var names = [], idx = {};
+      function id(n) { if (!(n in idx)) { idx[n] = names.length; names.push(n); } return idx[n]; }
+      var nodes = [], ls = links.map(function (l) { return { source: id(l.s), target: id("» " + l.t), value: l.v, est: l.est, s: l.s, t: l.t }; });
+      names.forEach(function (n) { nodes.push({ name: n }); });
+      var sk = d3.sankey().nodeWidth(nw).nodePadding(narrow ? 9 : 12).extent([[mL, 6], [W - mR, H - 6]])
+        .nodeSort(function (a, b) {
+          var A = altri[a.name.replace("» ", "")] ? 1 : 0, B = altri[b.name.replace("» ", "")] ? 1 : 0;
+          return A - B || b.value - a.value;
+        });
+      var g = sk({ nodes: nodes, links: ls.map(function (l) { return Object.assign({}, l); }) });
+      var lbl = function (n) { return n.name.replace("» ", ""); };
+      var isRu = function (n) { return n.name === "Russia"; };
+
+      var gl = svgEl.append("g").attr("fill", "none");
+      var path = gl.selectAll("path").data(g.links).join("path").attr("class", "mark")
+        .attr("d", d3.sankeyLinkHorizontal())
+        .style("stroke", function (d) { return d.source.name === "Russia" ? RED : d.source.name.indexOf("Altri") === 0 ? GREY : BLUE; })
+        .style("stroke-opacity", 0.38)
+        .attr("stroke-width", function (d) { return Math.max(1, d.width); });
+      var node = svgEl.append("g").selectAll("rect").data(g.nodes).join("rect").attr("class", "mark")
+        .attr("x", function (d) { return d.x0; }).attr("y", function (d) { return d.y0; })
+        .attr("width", nw).attr("height", function (d) { return Math.max(1, d.y1 - d.y0); }).attr("rx", 2)
+        .style("fill", function (d) { return isRu(d) ? RED : d.name.indexOf("Altri") >= 0 ? GREY : "var(--blue-1)"; });
+
+      var left = function (d) { return d.x0 < W / 2; };
+      svgEl.append("g").selectAll("text").data(g.nodes).join("text")
+        .attr("x", function (d) { return left(d) ? d.x0 - 6 : d.x1 + 6; })
+        .attr("y", function (d) { return (d.y0 + d.y1) / 2; }).attr("dy", "0.35em")
+        .attr("text-anchor", function (d) { return left(d) ? "end" : "start"; })
+        .style("font-size", fs + "px").style("fill", function (d) { return isRu(d) ? RED : "var(--ink)"; })
+        .style("font-weight", function (d) { return isRu(d) ? 700 : 500; })
+        .style("paint-order", "stroke").style("stroke", "var(--bg)").style("stroke-width", 3).style("pointer-events", "none")
+        .text(function (d) { var n = lbl(d); if (narrow) n = n.replace("Altri fornitori", "Altri").replace("Altri paesi UE", "Altri UE").replace("Trinidad e Tobago", "Trinidad e T."); return n + " " + fmt(d.value, 0); })
+        .attr("opacity", function (d) { return (d.y1 - d.y0) < 9 && narrow ? 0 : 1; });
+
+      function dim(on, test) {
+        path.style("opacity", function (d) { return !on || test(d) ? 1 : 0.1; });
+        node.style("opacity", function (d) { return !on || d.sourceLinks.concat(d.targetLinks).some(test) ? 1 : 0.25; });
+      }
+      function pos(ev) { var r = host.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+      path.on("pointermove pointerdown", function (ev, d) {
+        dim(true, function (x) { return x === d; });
+        var p = pos(ev);
+        tip.show(R.tipHTML({ title: d.s + " → " + d.t, value: fmt(d.value, 0), unit: "milioni di €",
+          rows: [["Quota del fornitore", fmt(d.value / supTot[d.s] * 100, 0) + "%"], ["Quota dell'acquirente", fmt(d.value / buyTot[d.t] * 100, 0) + "%"]],
+          }), p[0], p[1]);
+      }).on("pointerleave", function () { dim(false); tip.hide(); });
+      node.on("pointermove pointerdown", function (ev, d) {
+        dim(true, function (x) { return x.source === d || x.target === d; });
+        var p = pos(ev), outgoing = d.sourceLinks.length > 0;
+        var rows = (outgoing ? d.sourceLinks : d.targetLinks).slice().sort(function (a, b) { return b.value - a.value; }).slice(0, 5)
+          .map(function (l) { return [lbl(outgoing ? l.target : l.source), fmt(l.value, 0)]; });
+        tip.show(R.tipHTML({ title: lbl(d), value: fmt(d.value, 0), unit: "milioni di €", rows: rows }), p[0], p[1]);
+      }).on("pointerleave", function () { dim(false); tip.hide(); });
+
+      if (phase !== "static") {
+        path.attr("opacity", 0); node.attr("opacity", 0);
+        if (phase === "play") { path.transition().duration(R.DUR).attr("opacity", 1); node.transition().duration(R.DUR).attr("opacity", 1); }
+      }
+    });
+  }).catch(function (e) { R.fail(document.getElementById("sk"), e); });
+})();
+</script>
+</body>
+</html>
