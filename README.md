@@ -4,3 +4,4 @@
 - `data/gnl_flussi_2026.csv` – dati (separatore `;`, virgola decimale).
 
 Fonte: Eurostat, Comext (CN 27111100), aggiornamento 13 novembre 2026. Elaborazione Radar – QN.
+- `usa-italia/` – valore mensile delle importazioni italiane di GNL dagli Stati Uniti, gennaio 2025 - settembre 2026 (M€).

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il conto del GNL americano per l'Italia – Radar QN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="../assets/radar.js"></script>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title">Il conto del GNL americano per l'Italia è quasi raddoppiato</h1>
+    <p class="r-sub">Valore mensile delle importazioni italiane di gas naturale liquefatto (GNL) dagli Stati Uniti, milioni di euro</p>
+  </header>
+
+  <div class="r-big" id="big" aria-hidden="true">
+    <span class="r-big__num" id="big-num">&nbsp;</span>
+    <span class="r-big__label" id="big-label"></span>
+  </div>
+
+  <figure class="r-chart" id="chart">
+    <p class="r-chart__head">Importazioni dagli Stati Uniti, per mese</p>
+    <div class="r-key" id="key" style="margin:0 0 6px"></div>
+  </figure>
+
+  <p class="r-note">Valore CIF dichiarato in dogana. L'ultimo mese è provvisorio.</p>
+
+  <footer class="r-foot">
+    <span>Fonte: Eurostat, Comext (CN 27111100), dati aggiornati al 13 novembre 2026</span>
+    <span>Elaborazione Radar – QN</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  var monthShort = R.timeLocale.format("%b %Y"), monthLong = R.timeLocale.format("%B %Y"), tickM = R.timeLocale.format("%b");
+  var cap = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
+
+  R.loadCSV("../data/usa_italia_gnl.csv").then(function (rows) {
+    var data = rows.map(function (r) {
+      var p = r["mese"].split("-");
+      return { date: new Date(+p[0], +p[1] - 1, 1), v: R.num(r["milioni_euro"]), y: +p[0], m: +p[1] };
+    });
+    var last = data[data.length - 1]; last.approx = true;
+    var sum = function (y, mmax) { return d3.sum(data.filter(function (d) { return d.y === y && d.m <= mmax; }), function (d) { return d.v; }); };
+    var cur = sum(last.y, last.m), prev = sum(last.y - 1, last.m), growth = cur / prev - 1;
+    var mar = data.filter(function (d) { return d.y === 2026 && d.m === 3; })[0], apr = data.filter(function (d) { return d.y === 2026 && d.m === 4; })[0];
+
+    var bigNum = d3.select("#big-num"), f0 = function (v) { return (v >= 0 ? "+" : "") + fmt(v, 0) + "%"; };
+    d3.select("#big-label").text("la spesa per il GNL americano da gennaio a " + monthLong(last.date).split(" ")[0] + " " + last.y + ": " + fmt(cur, 0) + " milioni di euro contro " + fmt(prev, 0) + " nello stesso periodo del " + (last.y - 1));
+    if (R.reduced) bigNum.text(f0(growth * 100));
+    else { bigNum.text(f0(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(bigNum, growth * 100, f0, "play"); }); }
+    d3.select("#key").html('<span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--blue)"></i>Dato definitivo</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;border:2px solid var(--red);box-sizing:border-box"></i>Dato provvisorio</span>');
+
+    var host = document.getElementById("chart");
+    var svg = d3.select(host).append("svg").attr("role", "img")
+      .attr("aria-label", "Valore mensile delle importazioni italiane di GNL dagli Stati Uniti da gennaio 2025 a " + monthLong(last.date) + ": da " + fmt(data[0].v, 0) + " a " + fmt(last.v, 0) + " milioni di euro.");
+    svg.append("title").text("Importazioni italiane di GNL dagli Stati Uniti, valore mensile in milioni di euro");
+    var tip = R.tooltip(host), clearActive = function () {};
+    R.dismissOutside(host, function () { tip.hide(); clearActive(); });
+
+    R.responsive(host, function (W, phase) {
+      var narrow = W < 520, H = narrow ? 300 : 360;
+      var m = { top: 14, right: narrow ? 62 : 84, bottom: 28, left: narrow ? 34 : 40 };
+      var w = W - m.left - m.right, h = H - m.top - m.bottom;
+      svg.attr("width", W).attr("height", H).attr("viewBox", [0, 0, W, H].join(" "));
+      svg.selectAll("*:not(title)").remove();
+      var g = svg.append("g").attr("transform", "translate(" + m.left + "," + m.top + ")");
+      var x = d3.scaleTime().domain([data[0].date, last.date]).range([0, w]);
+      var y = d3.scaleLinear().domain([0, 1000]).range([h, 0]);
+
+      g.append("g").attr("class", "grid").selectAll("line").data(y.ticks(5)).join("line")
+        .attr("x1", 0).attr("x2", w).attr("y1", function (d) { return Math.round(y(d)) + 0.5; }).attr("y2", function (d) { return Math.round(y(d)) + 0.5; });
+      g.append("g").attr("class", "axis").selectAll("text").data(y.ticks(5)).join("text")
+        .attr("x", -8).attr("y", y).attr("dy", "0.35em").attr("text-anchor", "end").text(function (d) { return fmt(d, 0); });
+
+      var step = narrow ? 6 : 3;
+      var xt = data.filter(function (d) { return (d.m - 1) % step === 0; });
+      var ax = g.append("g").attr("class", "axis axis--x").attr("transform", "translate(0," + h + ")");
+      ax.selectAll("text").data(xt).join("text").attr("x", function (d) { return x(d.date); }).attr("y", 20)
+        .attr("text-anchor", function (d, i) { return i === 0 ? "start" : "middle"; })
+        .text(function (d) { return d.m === 1 ? tickM(d.date) + " " + (narrow ? "’" + String(d.y).slice(2) : d.y) : tickM(d.date); });
+
+      var area = d3.area().curve(d3.curveMonotoneX).x(function (d) { return x(d.date); }).y0(h).y1(function (d) { return y(d.v); });
+      var ar = g.append("path").datum(data).attr("d", area).style("fill", "var(--blue)").style("opacity", 0.1);
+      var line = d3.line().curve(d3.curveMonotoneX).x(function (d) { return x(d.date); }).y(function (d) { return y(d.v); });
+      var path = g.append("path").datum(data).style("fill", "none").style("stroke", "var(--blue)").attr("stroke-width", 2.25)
+        .attr("stroke-linejoin", "round").attr("stroke-linecap", "round").attr("d", line);
+      var L = path.node().getTotalLength();
+      R.enter(path, phase, function (s) { s.attr("stroke-dasharray", L + " " + L).attr("stroke-dashoffset", L); }, function (s) { s.attr("stroke-dashoffset", 0); });
+      R.enter(ar, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 0.1); }, R.DUR * 0.3);
+
+      // annotazione: il salto di aprile
+      var an = g.append("g").attr("class", "anno anno");
+      var ax0 = x(apr.date), ay0 = y(apr.v);
+      var tx = narrow ? 6 : 14, ty = narrow ? 44 : 30;
+      an.append("circle").attr("cx", ax0).attr("cy", ay0).attr("r", 3);
+      an.append("line").attr("x1", ax0).attr("x2", ax0).attr("y1", ay0 - 4).attr("y2", ty + 14).style("stroke", "var(--ink-2)").attr("stroke-width", 0.75);
+      var tw = narrow ? 128 : 190;
+      var t = an.append("text").attr("x", ax0 - 6).attr("y", ty).attr("text-anchor", "end")
+        .text("Ad aprile 2026 il valore sale da " + fmt(mar.v, 0) + " a " + fmt(apr.v, 0) + " milioni in un mese").call(R.wrap, tw);
+      R.enter(an, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.8);
+
+      var cross = g.append("line").attr("class", "crosshair").attr("y1", 0).attr("y2", h).style("opacity", 0);
+      var pts = g.append("g").selectAll("circle").data(data).join("circle").attr("class", "mark")
+        .attr("cx", function (d) { return x(d.date); }).attr("cy", function (d) { return y(d.v); })
+        .attr("r", function (d) { return d === last ? 5 : 3.5; })
+        .style("fill", function (d) { return d.approx ? "var(--bg)" : "var(--blue)"; })
+        .style("stroke", function (d) { return d.approx ? "var(--red)" : "var(--bg)"; })
+        .attr("stroke-width", function (d) { return d.approx ? 2 : 1.25; });
+      pts.each(function (d) { R.enter(d3.select(this), phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, (x(d.date) / w) * R.DUR); });
+
+      var lab = g.append("g").attr("transform", "translate(" + (x(last.date) + 10) + "," + y(last.v) + ")");
+      lab.append("text").attr("class", "series-label").style("fill", "var(--red)").attr("dy", "0.35em").text(fmt(last.v, 0) + " mln");
+      lab.append("text").attr("class", "series-label--sub").attr("dy", "1.65em").text(monthShort(last.date));
+      R.enter(lab, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.9);
+
+      function activate(d) {
+        var cx = x(d.date), cy = y(d.v);
+        cross.attr("x1", cx).attr("x2", cx).style("opacity", 1);
+        pts.attr("r", function (p) { return p === d ? 6 : (p === last ? 5 : 3.5); }).classed("is-dimmed", function (p) { return p !== d; });
+        tip.show(R.tipHTML({ title: cap(monthLong(d.date)), value: fmt(d.v, 0), unit: "milioni di €", note: d.approx ? "Dato provvisorio." : null }), cx + m.left, cy + m.top);
+      }
+      clearActive = function () { cross.style("opacity", 0); pts.attr("r", function (p) { return p === last ? 5 : 3.5; }).classed("is-dimmed", false); };
+      g.append("rect").attr("class", "hit").attr("x", -6).attr("y", -m.top).attr("width", w + 12).attr("height", h + m.top)
+        .style("fill", "transparent")
+        .on("pointermove pointerdown", function (ev) { var mx = d3.pointer(ev, g.node())[0]; activate(d3.least(data, function (d) { return Math.abs(x(d.date) - mx); })); })
+        .on("pointerleave", function (ev) { if (ev.pointerType === "mouse") { tip.hide(); clearActive(); } });
+    });
+  }).catch(function (e) { R.fail(document.getElementById("chart"), e); });
+})();
+</script>
+</body>
+</html>
