@@ -25,7 +25,7 @@
 
   <figure class="r-chart" id="prezzi">
     <p class="r-chart__head">Prezzo medio per tonnellata, per paese fornitore</p>
-    <p class="r-chart__sub">Euro per tonnellata, gennaio-settembre 2026</p>
+    <p class="r-chart__sub">Euro per tonnellata, media ponderata da gennaio 2025 a settembre 2026 (anno intero 2025 più gennaio-settembre 2026)</p>
     <div class="r-key" id="key" style="margin:0 0 6px"></div>
   </figure>
 
@@ -49,9 +49,11 @@
 
   R.loadCSV("../data/italia_fornitori.csv").then(function (rows) {
     var D = rows.map(function (r) {
-      return { n: r["fornitore"], v25: R.num(r["milioni_euro_2025"]), v26: R.num(r["milioni_euro_2026"]), t25: R.num(r["tonnellate_2025"]), t26: R.num(r["tonnellate_2026"]) };
+      return { n: r["fornitore"], v25: R.num(r["milioni_euro_2025"]), v26: R.num(r["milioni_euro_2026"]), t25: R.num(r["tonnellate_2025"]), t26: R.num(r["tonnellate_2026"]), va: R.num(r["milioni_euro_2025_anno"]), ta: R.num(r["tonnellate_2025_anno"]) };
     });
-    D.forEach(function (d) { d.p25 = d.t25 ? d.v25 * 1e6 / d.t25 : null; d.p26 = d.t26 ? d.v26 * 1e6 / d.t26 : null; });
+    D.forEach(function (d) { d.p25 = d.t25 ? d.v25 * 1e6 / d.t25 : null; d.p26 = d.t26 ? d.v26 * 1e6 / d.t26 : null; d.pa = d.ta ? d.va * 1e6 / d.ta : null; d.pm = (d.va + d.v26) * 1e6 / (d.ta + d.t26); });
+    var PM = (d3.sum(D, function (d) { return d.va; }) + V26x(D)) * 1e6 / (d3.sum(D, function (d) { return d.ta; }) + d3.sum(D, function (d) { return d.t26; }));
+    function V26x(D) { return d3.sum(D, function (d) { return d.v26; }); }
     var V25 = d3.sum(D, function (d) { return d.v25; }), V26 = d3.sum(D, function (d) { return d.v26; });
     var P25 = V25 * 1e6 / d3.sum(D, function (d) { return d.t25; }), P26 = V26 * 1e6 / d3.sum(D, function (d) { return d.t26; });
     var us = D.filter(function (d) { return d.n === "Stati Uniti"; })[0];
@@ -60,14 +62,14 @@
     d3.select("#big-label").text("il prezzo medio del GNL importato: " + fmt(P26, 0) + " euro a tonnellata contro " + fmt(P25, 0) + " nello stesso periodo del 2025. Dagli Stati Uniti si paga " + fmt(us.p26, 0) + " euro a tonnellata (" + fmt(us.p25, 0) + " nel 2025)");
     if (R.reduced) bigNum.text(f0((P26 / P25 - 1) * 100));
     else { bigNum.text(f0(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(bigNum, (P26 / P25 - 1) * 100, f0, "play"); }); }
-    d3.select("#nota").html("Prezzo = valore CIF dichiarato in dogana diviso per le tonnellate importate; non è il prezzo di un contratto. Il Qatar ha consegnato GNL solo fino ad aprile 2026. Settembre è provvisorio. Nel primo grafico sono mostrati i sei principali fornitori per volume; “Altri fornitori” nel secondo comprende anche Francia, Mauritania e Senegal.");
-    d3.select("#key").html('<span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--blue)"></i>2026</span><span><i style="display:inline-block;width:2px;height:12px;background:var(--ink)"></i>2025</span><span><i style="display:inline-block;width:0;height:12px;border-left:2px dashed var(--ink-2)"></i>Media Italia 2026</span>');
+    d3.select("#nota").html("Prezzo = valore CIF dichiarato in dogana diviso per le tonnellate importate; non è il prezzo di un contratto. La media nel primo grafico è ponderata sulle tonnellate: somma dei valori diviso somma delle tonnellate da gennaio 2025 a settembre 2026. Il Qatar ha consegnato GNL solo fino ad aprile 2026. Settembre è provvisorio. Nel primo grafico sono mostrati i sei principali fornitori per volume; “Altri fornitori” nel secondo comprende anche Francia, Mauritania e Senegal.");
+    d3.select("#key").html('<span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--blue)"></i>Media 2025-2026</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;border:2px solid var(--ink);box-sizing:border-box"></i>2025 (anno)</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ink)"></i>2026 (gen-set)</span><span><i style="display:inline-block;width:0;height:12px;border-left:2px dashed var(--ink-2)"></i>Media Italia</span>');
 
     // ---------- Grafico 1: prezzi per fornitore ----------
-    var pr = D.filter(function (d) { return d.p26 != null && d.n.indexOf("Altri") !== 0; }).sort(function (a, b) { return b.p26 - a.p26; });
+    var pr = D.filter(function (d) { return d.p26 != null && d.n.indexOf("Altri") !== 0; }).sort(function (a, b) { return b.pm - a.pm; });
     var host1 = document.getElementById("prezzi");
     var svg1 = d3.select(host1).append("svg").attr("role", "img")
-      .attr("aria-label", "Prezzo medio per tonnellata del GNL importato dall'Italia per fornitore, gennaio-settembre 2026: " + pr.map(function (d) { return d.n + " " + fmt(d.p26, 0); }).join(", ") + " euro.");
+      .attr("aria-label", "Prezzo medio per tonnellata del GNL importato dall'Italia per fornitore, media da gennaio 2025 a settembre 2026: " + pr.map(function (d) { return d.n + " " + fmt(d.pm, 0); }).join(", ") + " euro, media da gennaio 2025 a settembre 2026.");
     svg1.append("title").text("Prezzo del GNL importato dall'Italia per paese fornitore, euro per tonnellata");
     var tip = R.tooltip(host1);
     R.dismissOutside(host1, tip.hide);
@@ -90,27 +92,30 @@
       if (narrow) lab.filter(function (d) { return d.n === "Trinidad e Tobago"; }).text("Trinidad e T.");
       var bars = g.append("g").selectAll("path").data(pr).join("path").attr("class", "mark")
         .style("fill", function (d) { return d.n === "Stati Uniti" ? RED : BLUE; })
-        .attr("d", function (d) { return R.barPathH ? R.barPathH(0, y(d.n), x(d.p26), y.bandwidth(), 2) : "M0," + y(d.n) + "h" + x(d.p26) + "v" + y.bandwidth() + "h-" + x(d.p26) + "z"; });
+        .attr("d", function (d) { return R.barPathH ? R.barPathH(0, y(d.n), x(d.pm), y.bandwidth(), 2) : "M0," + y(d.n) + "h" + x(d.p26) + "v" + y.bandwidth() + "h-" + x(d.p26) + "z"; });
       R.enter(bars, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, 0);
       // media Italia
-      var mx = x(P26);
+      var mx = x(PM);
       g.append("line").attr("x1", mx).attr("x2", mx).attr("y1", -2).attr("y2", rowH * pr.length).style("stroke", "var(--ink-2)").attr("stroke-width", 1).attr("stroke-dasharray", "3 3");
-      // marcatore 2025
-      g.append("g").selectAll("line").data(pr).join("line")
-        .attr("x1", function (d) { return x(d.p25); }).attr("x2", function (d) { return x(d.p25); })
-        .attr("y1", function (d) { return y(d.n) - 3; }).attr("y2", function (d) { return y(d.n) + y.bandwidth() + 3; })
-        .style("stroke", "var(--ink)").attr("stroke-width", 2).style("opacity", function (d) { return d.p25 ? 1 : 0; });
+      // marcatori: 2025 (anno intero, vuoto) e 2026 (gen-set, pieno)
+      var cy = function (d) { return y(d.n) + y.bandwidth() / 2; };
+      g.append("g").selectAll("circle.a").data(pr.filter(function (d) { return d.pa; })).join("circle")
+        .attr("cx", function (d) { return x(d.pa); }).attr("cy", cy).attr("r", 5)
+        .style("fill", "var(--bg)").style("stroke", "var(--ink)").attr("stroke-width", 2);
+      g.append("g").selectAll("circle.b").data(pr).join("circle")
+        .attr("cx", function (d) { return x(d.p26); }).attr("cy", cy).attr("r", 5)
+        .style("fill", "var(--ink)").style("stroke", "var(--bg)").attr("stroke-width", 1.5);
       var vals = g.append("g").selectAll("text").data(pr).join("text").attr("class", "tick-label")
         .attr("y", function (d) { return y(d.n) + y.bandwidth() / 2; }).attr("dy", "0.35em")
-        .attr("x", function (d) { return Math.max(x(d.p26), x(d.p25 || 0)) + 8; })
-        .style("font-weight", 600).style("fill", "var(--ink)").text(function (d) { return fmt(d.p26, 0); });
+        .attr("x", function (d) { return Math.max(x(d.pm), x(d.p26), x(d.pa || 0)) + 10; })
+        .style("font-weight", 600).style("fill", "var(--ink)").text(function (d) { return fmt(d.pm, 0); });
       R.enter(vals, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.6);
       function pos(ev) { var r = host1.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
       var hit = g.append("g").selectAll("rect").data(pr).join("rect").attr("x", -m.left).attr("width", W).attr("y", function (d) { return y(d.n) - 4; }).attr("height", y.bandwidth() + 8).style("fill", "transparent");
       hit.on("pointermove pointerdown", function (ev, d) {
         bars.style("opacity", function (b) { return b === d ? 1 : 0.28; });
         var p = pos(ev);
-        tip.show(R.tipHTML({ title: d.n, value: fmt(d.p26, 0), unit: "€ a tonnellata", rows: [["Gen-set 2025", d.p25 ? fmt(d.p25, 0) + " €/t" : "–"], ["Tonnellate 2026", fmt(d.t26 / 1e6, 2) + " Mt"]] }), p[0], p[1]);
+        tip.show(R.tipHTML({ title: d.n, value: fmt(d.pm, 0), unit: "€ a tonnellata (media)", rows: [["2025, anno intero", d.pa ? fmt(d.pa, 0) + " €/t" : "–"], ["2026, gen-set", fmt(d.p26, 0) + " €/t"], ["Tonnellate (21 mesi)", fmt((d.ta + d.t26) / 1e6, 2) + " Mt"]] }), p[0], p[1]);
       }).on("pointerleave", function () { bars.style("opacity", 1); tip.hide(); });
     });
 
