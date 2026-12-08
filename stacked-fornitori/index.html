@@ -64,8 +64,12 @@
     var col = { "Stati Uniti": RED, "Qatar": "var(--blue-1)", "Algeria": "var(--blue-2)", "Nigeria": "var(--blue-3)", "Trinidad e Tobago": "var(--blue-4)", "Congo": "var(--blue-5)", "Altri fornitori": "var(--grey-4)" };
     var txtOn = { "Stati Uniti": "#fff", "Qatar": "#fff", "Algeria": "#fff", "Nigeria": "#fff", "Trinidad e Tobago": "#111", "Congo": "#111", "Altri fornitori": "#111" };
     var byName = {}; D.forEach(function (d) { byName[d.n] = d; });
-    var cols = [{ k: "v25", label: "Gen-set 2025" }, { k: "v26", label: "Gen-set 2026" }];
+    var cols = [{ k: "v25", label: "Gennaio-settembre 2025" }, { k: "v26", label: "Gennaio-settembre 2026" }];
+    d3.select("#key").remove();
     var host2 = document.getElementById("spesa");
+    d3.select(host2).append("div").attr("class", "r-key").style("margin", "0 0 8px").html(order.map(function (n) {
+      return '<span><i style="display:inline-block;width:12px;height:8px;border-radius:2px;background:' + col[n] + '"></i>' + n + '</span>';
+    }).join(""));
     var svg2 = d3.select(host2).append("svg").attr("role", "img")
       .attr("aria-label", "Spesa italiana per GNL per fornitore: " + fmt(V25, 0) + " milioni di euro nei primi nove mesi del 2025, " + fmt(V26, 0) + " nei primi nove mesi del 2026; gli Stati Uniti passano da " + fmt(us.v25, 0) + " a " + fmt(us.v26, 0) + ".");
     svg2.append("title").text("Valore delle importazioni italiane di GNL per fornitore, gennaio-settembre 2025 e 2026");
@@ -73,39 +77,42 @@
     R.dismissOutside(host2, tip2.hide);
 
     R.responsive(host2, function (W, phase) {
-      var narrow = W < 520, H = narrow ? 440 : 480, m = { top: 34, right: 4, bottom: 26, left: 4 };
+      var narrow = W < 520, bh = narrow ? 78 : 92, head = 40, gapY = narrow ? 14 : 18, m = { top: 4, right: 4, bottom: 4, left: 4 };
+      var H = m.top + m.bottom + cols.length * (head + bh) + (cols.length - 1) * gapY;
       svg2.attr("width", W).attr("height", H).attr("viewBox", [0, 0, W, H].join(" "));
       svg2.selectAll("*:not(title)").remove();
-      var gap = narrow ? 12 : 24, bw = Math.floor((W - m.left - m.right - gap) / 2), h = H - m.top - m.bottom;
-      var y = d3.scaleLinear().domain([0, Math.max(V25, V26)]).range([h, 0]);
+      var w = W - m.left - m.right;
+      var x = d3.scaleLinear().domain([0, Math.max(V25, V26)]).range([0, w]);
       var g = svg2.append("g").attr("transform", "translate(" + m.left + "," + m.top + ")");
       var segs = [];
       cols.forEach(function (c, i) {
-        var x0 = i * (bw + gap), acc = 0, tot = c.k === "v25" ? V25 : V26;
+        var y0 = i * (head + bh + gapY), acc = 0, tot = c.k === "v25" ? V25 : V26;
+        g.append("text").attr("x", 0).attr("y", y0 + 16).style("font-weight", 600).style("font-size", "13px").style("fill", "var(--ink)").text(c.label);
+        g.append("text").attr("x", x(tot)).attr("y", y0 + 16).attr("text-anchor", "end").style("font-weight", 700).style("font-size", "15px").style("fill", "var(--ink)").text(fmt(tot, 0) + " mln €");
         order.forEach(function (n) {
           var d = byName[n], val = d[c.k];
-          segs.push({ c: c, n: n, val: val, x: x0, y0: acc, y1: acc + val, tot: tot, d: d });
+          segs.push({ c: c, n: n, val: val, x0: x(acc), x1: x(acc + val), y: y0 + head - 8, tot: tot, d: d });
           acc += val;
         });
-        g.append("text").attr("x", x0 + bw / 2).attr("y", y(tot) - 20).attr("text-anchor", "middle").style("font-weight", 700).style("font-size", "15px").style("fill", "var(--ink)").text(fmt(tot, 0));
-        g.append("text").attr("x", x0 + bw / 2).attr("y", y(tot) - 6).attr("text-anchor", "middle").style("font-size", "12px").style("fill", "var(--ink-2)").text("milioni di €");
-        g.append("text").attr("x", x0 + bw / 2).attr("y", h + 18).attr("text-anchor", "middle").style("font-weight", 600).style("font-size", "13px").style("fill", "var(--ink)").text(c.label);
       });
       var rects = g.append("g").selectAll("rect").data(segs).join("rect").attr("class", "mark")
-        .attr("x", function (s) { return s.x; }).attr("width", bw)
-        .attr("y", function (s) { return y(s.y1) + 1; }).attr("height", function (s) { return Math.max(0, y(s.y0) - y(s.y1) - 2); }).attr("rx", 2)
+        .attr("y", function (s) { return s.y; }).attr("height", bh)
+        .attr("x", function (s) { return s.x0 + 1; }).attr("width", function (s) { return Math.max(0, s.x1 - s.x0 - 2); }).attr("rx", 2)
         .style("fill", function (s) { return col[s.n]; });
       R.enter(rects, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, 0);
-      var tl = g.append("g").selectAll("text").data(segs.filter(function (s) { return y(s.y0) - y(s.y1) >= 16; })).join("text")
-        .attr("x", function (s) { return s.x + 8; }).attr("y", function (s) { return (y(s.y0) + y(s.y1)) / 2; }).attr("dy", "0.35em")
-        .style("font-size", (narrow ? 11 : 12.5) + "px").style("font-weight", 500).style("fill", function (s) { return txtOn[s.n]; }).style("pointer-events", "none")
-        .text(function (s) { var n = narrow ? s.n.replace("Trinidad e Tobago", "Trinidad e T.").replace("Altri fornitori", "Altri") : s.n; return n + " " + fmt(s.val, 0); });
-      R.enter(tl, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.5);
+      var lbl = g.append("g").selectAll("g").data(segs.filter(function (s) { return s.x1 - s.x0 >= (narrow ? 56 : 70); })).join("g")
+        .style("pointer-events", "none");
+      lbl.append("text").attr("x", function (s) { return s.x0 + 8; }).attr("y", function (s) { return s.y + bh / 2 - 4; })
+        .style("font-size", (narrow ? 11 : 12.5) + "px").style("font-weight", 500).style("fill", function (s) { return txtOn[s.n]; })
+        .text(function (s) { return s.n === "Trinidad e Tobago" ? "Trinidad e T." : s.n.replace("Altri fornitori", "Altri"); });
+      lbl.append("text").attr("x", function (s) { return s.x0 + 8; }).attr("y", function (s) { return s.y + bh / 2 + 13; })
+        .style("font-size", (narrow ? 13 : 15) + "px").style("font-weight", 700).style("fill", function (s) { return txtOn[s.n]; })
+        .text(function (s) { return fmt(s.val, 0); });
+      R.enter(lbl, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.5);
       function pos(ev) { var r = host2.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
       rects.on("pointermove pointerdown", function (ev, s) {
         rects.style("opacity", function (r) { return r.n === s.n ? 1 : 0.3; });
-        var o = s.c.k === "v25" ? "v26" : "v25", other = s.d[o];
-        var p = pos(ev);
+        var o = s.c.k === "v25" ? "v26" : "v25", other = s.d[o], p = pos(ev);
         tip2.show(R.tipHTML({ title: s.n + ", " + s.c.label.toLowerCase(), value: fmt(s.val, 0), unit: "milioni di €",
           rows: [["Quota del totale", fmt(s.val / s.tot * 100, 0) + "%"], [o === "v26" ? "Gen-set 2026" : "Gen-set 2025", fmt(other, 0) + " mln"]] }), p[0], p[1]);
       }).on("pointerleave", function () { rects.style("opacity", 1); tip2.hide(); });
