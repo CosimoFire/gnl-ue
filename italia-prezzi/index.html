@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il prezzo del GNL importato dall'Italia – Radar QN</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,700&display=swap">
+<link rel="stylesheet" href="../assets/radar.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="../assets/radar.js"></script>
+</head>
+<body>
+<main class="radar">
+  <header>
+    <h1 class="r-title">L'Italia compra più GNL dagli Stati Uniti e lo paga di più</h1>
+    <p class="r-sub">Importazioni italiane di gas naturale liquefatto (GNL), gennaio-settembre 2026 a confronto con lo stesso periodo del 2025</p>
+  </header>
+
+  <div class="r-big" id="big" aria-hidden="true">
+    <span class="r-big__num" id="big-num">&nbsp;</span>
+    <span class="r-big__label" id="big-label"></span>
+  </div>
+
+  <figure class="r-chart" id="prezzi">
+    <p class="r-chart__head">Prezzo medio per tonnellata, per paese fornitore</p>
+    <p class="r-chart__sub">Euro per tonnellata, gennaio-settembre 2026</p>
+    <div class="r-key" id="key" style="margin:0 0 6px"></div>
+  </figure>
+
+  <figure class="r-chart" id="spesa">
+    <p class="r-chart__head">Quanto spende l'Italia, e con chi</p>
+    <p class="r-chart__sub">Valore delle importazioni per fornitore, milioni di euro, gennaio-settembre</p>
+  </figure>
+
+  <p class="r-note" id="nota"></p>
+
+  <footer class="r-foot">
+    <span>Fonte: Eurostat, Comext (CN 27111100), dati aggiornati al 13 novembre 2026</span>
+    <span>Elaborazione Radar – QN</span>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var R = Radar, fmt = R.fmt;
+  var RED = "var(--red)", BLUE = "var(--blue)";
+
+  R.loadCSV("../data/italia_fornitori.csv").then(function (rows) {
+    var D = rows.map(function (r) {
+      return { n: r["fornitore"], v25: R.num(r["milioni_euro_2025"]), v26: R.num(r["milioni_euro_2026"]), t25: R.num(r["tonnellate_2025"]), t26: R.num(r["tonnellate_2026"]) };
+    });
+    D.forEach(function (d) { d.p25 = d.t25 ? d.v25 * 1e6 / d.t25 : null; d.p26 = d.t26 ? d.v26 * 1e6 / d.t26 : null; });
+    var V25 = d3.sum(D, function (d) { return d.v25; }), V26 = d3.sum(D, function (d) { return d.v26; });
+    var P25 = V25 * 1e6 / d3.sum(D, function (d) { return d.t25; }), P26 = V26 * 1e6 / d3.sum(D, function (d) { return d.t26; });
+    var us = D.filter(function (d) { return d.n === "Stati Uniti"; })[0];
+
+    var bigNum = d3.select("#big-num"), f0 = function (v) { return (v >= 0 ? "+" : "") + fmt(v, 0) + "%"; };
+    d3.select("#big-label").text("il prezzo medio del GNL importato: " + fmt(P26, 0) + " euro a tonnellata contro " + fmt(P25, 0) + " nello stesso periodo del 2025. Dagli Stati Uniti si paga " + fmt(us.p26, 0) + " euro a tonnellata (" + fmt(us.p25, 0) + " nel 2025)");
+    if (R.reduced) bigNum.text(f0((P26 / P25 - 1) * 100));
+    else { bigNum.text(f0(0)); R.onFirstView(document.getElementById("big"), function () { R.countUp(bigNum, (P26 / P25 - 1) * 100, f0, "play"); }); }
+    d3.select("#nota").html("Prezzo = valore CIF dichiarato in dogana diviso per le tonnellate importate; non è il prezzo di un contratto. Il Qatar ha consegnato GNL solo fino ad aprile 2026. Settembre è provvisorio. Nel primo grafico sono mostrati i sei principali fornitori per volume; “Altri fornitori” nel secondo comprende anche Francia, Mauritania e Senegal.");
+    d3.select("#key").html('<span><i style="display:inline-block;width:14px;height:8px;border-radius:2px;background:var(--blue)"></i>2026</span><span><i style="display:inline-block;width:2px;height:12px;background:var(--ink)"></i>2025</span><span><i style="display:inline-block;width:0;height:12px;border-left:2px dashed var(--ink-2)"></i>Media Italia 2026</span>');
+
+    // ---------- Grafico 1: prezzi per fornitore ----------
+    var pr = D.filter(function (d) { return d.p26 != null && d.n.indexOf("Altri") !== 0; }).sort(function (a, b) { return b.p26 - a.p26; });
+    var host1 = document.getElementById("prezzi");
+    var svg1 = d3.select(host1).append("svg").attr("role", "img")
+      .attr("aria-label", "Prezzo medio per tonnellata del GNL importato dall'Italia per fornitore, gennaio-settembre 2026: " + pr.map(function (d) { return d.n + " " + fmt(d.p26, 0); }).join(", ") + " euro.");
+    svg1.append("title").text("Prezzo del GNL importato dall'Italia per paese fornitore, euro per tonnellata");
+    var tip = R.tooltip(host1);
+    R.dismissOutside(host1, tip.hide);
+
+    R.responsive(host1, function (W, phase) {
+      var narrow = W < 520, rowH = narrow ? 38 : 42, m = { top: 6, right: narrow ? 40 : 46, bottom: 22, left: narrow ? 92 : 128 };
+      var H = m.top + m.bottom + rowH * pr.length, w = W - m.left - m.right;
+      svg1.attr("width", W).attr("height", H).attr("viewBox", [0, 0, W, H].join(" "));
+      svg1.selectAll("*:not(title)").remove();
+      var g = svg1.append("g").attr("transform", "translate(" + m.left + "," + m.top + ")");
+      var x = d3.scaleLinear().domain([0, 900]).range([0, w]);
+      var y = d3.scaleBand().domain(pr.map(function (d) { return d.n; })).range([0, rowH * pr.length]).paddingInner(0.32);
+      g.append("g").attr("class", "grid").selectAll("line").data(x.ticks(narrow ? 3 : 4)).join("line")
+        .attr("x1", function (d) { return Math.round(x(d)) + 0.5; }).attr("x2", function (d) { return Math.round(x(d)) + 0.5; }).attr("y1", 0).attr("y2", rowH * pr.length);
+      g.append("g").attr("class", "axis").selectAll("text").data(x.ticks(narrow ? 3 : 4)).join("text")
+        .attr("x", x).attr("y", rowH * pr.length + 16).attr("text-anchor", "middle").text(function (d) { return fmt(d, 0); });
+      var lab = g.append("g").selectAll("text").data(pr).join("text")
+        .attr("x", -8).attr("y", function (d) { return y(d.n) + y.bandwidth() / 2; }).attr("dy", "0.35em").attr("text-anchor", "end")
+        .style("font-size", (narrow ? 12 : 13) + "px").style("fill", "var(--ink)").style("font-weight", function (d) { return d.n === "Stati Uniti" ? 700 : 500; }).text(function (d) { return d.n; });
+      if (narrow) lab.filter(function (d) { return d.n === "Trinidad e Tobago"; }).text("Trinidad e T.");
+      var bars = g.append("g").selectAll("path").data(pr).join("path").attr("class", "mark")
+        .style("fill", function (d) { return d.n === "Stati Uniti" ? RED : BLUE; })
+        .attr("d", function (d) { return R.barPathH ? R.barPathH(0, y(d.n), x(d.p26), y.bandwidth(), 2) : "M0," + y(d.n) + "h" + x(d.p26) + "v" + y.bandwidth() + "h-" + x(d.p26) + "z"; });
+      R.enter(bars, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, 0);
+      // media Italia
+      var mx = x(P26);
+      g.append("line").attr("x1", mx).attr("x2", mx).attr("y1", -2).attr("y2", rowH * pr.length).style("stroke", "var(--ink-2)").attr("stroke-width", 1).attr("stroke-dasharray", "3 3");
+      // marcatore 2025
+      g.append("g").selectAll("line").data(pr).join("line")
+        .attr("x1", function (d) { return x(d.p25); }).attr("x2", function (d) { return x(d.p25); })
+        .attr("y1", function (d) { return y(d.n) - 3; }).attr("y2", function (d) { return y(d.n) + y.bandwidth() + 3; })
+        .style("stroke", "var(--ink)").attr("stroke-width", 2).style("opacity", function (d) { return d.p25 ? 1 : 0; });
+      var vals = g.append("g").selectAll("text").data(pr).join("text").attr("class", "tick-label")
+        .attr("y", function (d) { return y(d.n) + y.bandwidth() / 2; }).attr("dy", "0.35em")
+        .attr("x", function (d) { return Math.max(x(d.p26), x(d.p25 || 0)) + 8; })
+        .style("font-weight", 600).style("fill", "var(--ink)").text(function (d) { return fmt(d.p26, 0); });
+      R.enter(vals, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.6);
+      function pos(ev) { var r = host1.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+      var hit = g.append("g").selectAll("rect").data(pr).join("rect").attr("x", -m.left).attr("width", W).attr("y", function (d) { return y(d.n) - 4; }).attr("height", y.bandwidth() + 8).style("fill", "transparent");
+      hit.on("pointermove pointerdown", function (ev, d) {
+        bars.style("opacity", function (b) { return b === d ? 1 : 0.28; });
+        var p = pos(ev);
+        tip.show(R.tipHTML({ title: d.n, value: fmt(d.p26, 0), unit: "€ a tonnellata", rows: [["Gen-set 2025", d.p25 ? fmt(d.p25, 0) + " €/t" : "–"], ["Tonnellate 2026", fmt(d.t26 / 1e6, 2) + " Mt"]] }), p[0], p[1]);
+      }).on("pointerleave", function () { bars.style("opacity", 1); tip.hide(); });
+    });
+
+    // ---------- Grafico 2: barre impilate affiancate ----------
+    var order = ["Stati Uniti", "Qatar", "Algeria", "Nigeria", "Trinidad e Tobago", "Congo", "Altri fornitori"];
+    var col = { "Stati Uniti": RED, "Qatar": "var(--blue-1)", "Algeria": "var(--blue-2)", "Nigeria": "var(--blue-3)", "Trinidad e Tobago": "var(--blue-4)", "Congo": "var(--blue-5)", "Altri fornitori": "var(--grey-4)" };
+    var txtOn = { "Stati Uniti": "#fff", "Qatar": "#fff", "Algeria": "#fff", "Nigeria": "#fff", "Trinidad e Tobago": "#111", "Congo": "#111", "Altri fornitori": "#111" };
+    var byName = {}; D.forEach(function (d) { byName[d.n] = d; });
+    var cols = [{ k: "v25", label: "Gen-set 2025" }, { k: "v26", label: "Gen-set 2026" }];
+    var host2 = document.getElementById("spesa");
+    var svg2 = d3.select(host2).append("svg").attr("role", "img")
+      .attr("aria-label", "Spesa italiana per GNL per fornitore: " + fmt(V25, 0) + " milioni di euro nei primi nove mesi del 2025, " + fmt(V26, 0) + " nei primi nove mesi del 2026; gli Stati Uniti passano da " + fmt(us.v25, 0) + " a " + fmt(us.v26, 0) + ".");
+    svg2.append("title").text("Valore delle importazioni italiane di GNL per fornitore, gennaio-settembre 2025 e 2026");
+    var tip2 = R.tooltip(host2);
+    R.dismissOutside(host2, tip2.hide);
+
+    R.responsive(host2, function (W, phase) {
+      var narrow = W < 520, H = narrow ? 440 : 480, m = { top: 34, right: 4, bottom: 26, left: 4 };
+      svg2.attr("width", W).attr("height", H).attr("viewBox", [0, 0, W, H].join(" "));
+      svg2.selectAll("*:not(title)").remove();
+      var gap = narrow ? 12 : 24, bw = Math.floor((W - m.left - m.right - gap) / 2), h = H - m.top - m.bottom;
+      var y = d3.scaleLinear().domain([0, Math.max(V25, V26)]).range([h, 0]);
+      var g = svg2.append("g").attr("transform", "translate(" + m.left + "," + m.top + ")");
+      var segs = [];
+      cols.forEach(function (c, i) {
+        var x0 = i * (bw + gap), acc = 0, tot = c.k === "v25" ? V25 : V26;
+        order.forEach(function (n) {
+          var d = byName[n], val = d[c.k];
+          segs.push({ c: c, n: n, val: val, x: x0, y0: acc, y1: acc + val, tot: tot, d: d });
+          acc += val;
+        });
+        g.append("text").attr("x", x0 + bw / 2).attr("y", y(tot) - 20).attr("text-anchor", "middle").style("font-weight", 700).style("font-size", "15px").style("fill", "var(--ink)").text(fmt(tot, 0));
+        g.append("text").attr("x", x0 + bw / 2).attr("y", y(tot) - 6).attr("text-anchor", "middle").style("font-size", "12px").style("fill", "var(--ink-2)").text("milioni di €");
+        g.append("text").attr("x", x0 + bw / 2).attr("y", h + 18).attr("text-anchor", "middle").style("font-weight", 600).style("font-size", "13px").style("fill", "var(--ink)").text(c.label);
+      });
+      var rects = g.append("g").selectAll("rect").data(segs).join("rect").attr("class", "mark")
+        .attr("x", function (s) { return s.x; }).attr("width", bw)
+        .attr("y", function (s) { return y(s.y1) + 1; }).attr("height", function (s) { return Math.max(0, y(s.y0) - y(s.y1) - 2); }).attr("rx", 2)
+        .style("fill", function (s) { return col[s.n]; });
+      R.enter(rects, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, 0);
+      var tl = g.append("g").selectAll("text").data(segs.filter(function (s) { return y(s.y0) - y(s.y1) >= 16; })).join("text")
+        .attr("x", function (s) { return s.x + 8; }).attr("y", function (s) { return (y(s.y0) + y(s.y1)) / 2; }).attr("dy", "0.35em")
+        .style("font-size", (narrow ? 11 : 12.5) + "px").style("font-weight", 500).style("fill", function (s) { return txtOn[s.n]; }).style("pointer-events", "none")
+        .text(function (s) { var n = narrow ? s.n.replace("Trinidad e Tobago", "Trinidad e T.").replace("Altri fornitori", "Altri") : s.n; return n + " " + fmt(s.val, 0); });
+      R.enter(tl, phase, function (s) { s.style("opacity", 0); }, function (s) { s.style("opacity", 1); }, R.DUR * 0.5);
+      function pos(ev) { var r = host2.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }
+      rects.on("pointermove pointerdown", function (ev, s) {
+        rects.style("opacity", function (r) { return r.n === s.n ? 1 : 0.3; });
+        var o = s.c.k === "v25" ? "v26" : "v25", other = s.d[o];
+        var p = pos(ev);
+        tip2.show(R.tipHTML({ title: s.n + ", " + s.c.label.toLowerCase(), value: fmt(s.val, 0), unit: "milioni di €",
+          rows: [["Quota del totale", fmt(s.val / s.tot * 100, 0) + "%"], [o === "v26" ? "Gen-set 2026" : "Gen-set 2025", fmt(other, 0) + " mln"]] }), p[0], p[1]);
+      }).on("pointerleave", function () { rects.style("opacity", 1); tip2.hide(); });
+    });
+  }).catch(function (e) { R.fail(document.getElementById("prezzi"), e); });
+})();
+</script>
+</body>
+</html>
